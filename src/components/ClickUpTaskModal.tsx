@@ -1,4 +1,5 @@
 import type { ClickUpTaskDetails, ClickUpUser } from "../lib/types";
+import { MonkeyLoader } from "./MonkeyLoader";
 
 interface ClickUpTaskModalProps {
   data: ClickUpTaskDetails | null;
@@ -59,8 +60,7 @@ export function ClickUpTaskModal({
 
         {loading && !data && (
           <div className="clickup-loading">
-            <div className="spinner" />
-            <p>Buscando dados no ClickUp...</p>
+            <MonkeyLoader size="sm" label="Buscando dados no ClickUp..." />
           </div>
         )}
 

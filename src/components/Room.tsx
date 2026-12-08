@@ -3,11 +3,21 @@ import type { CSSProperties } from "react";
 import type { Socket } from "socket.io-client";
 import { Settings } from "lucide-react";
 import { CARDS } from "../lib/types";
-import type { Card, LocalUser, Player, Room, Task } from "../lib/types";
+import type {
+  Card,
+  LocalUser,
+  Player,
+  Room,
+  Task,
+  ThrowEmoji,
+  ThrownEmojiEvent,
+} from "../lib/types";
+import { playMonkeySound } from "../lib/monkeySound";
 import { Avatar } from "./Avatar";
 import { CreateTask } from "./CreateTask";
 import { TaskList } from "./TaskList";
 import { RoomSettingsModal } from "./RoomSettingsModal";
+import { MonkeyLoader } from "./MonkeyLoader";
 import pokerLogo from "../assets/SprintPlanningPokerLogo.png";
 import dealerImg from "../assets/dealer.png";
 import mesa1 from "../assets/mesa1.png";
@@ -42,6 +52,8 @@ export function Room({ socket, user, roomId, onLeave }: RoomProps) {
   const [revealCountdown, setRevealCountdown] = useState<number | null>(null);
   const [kicked, setKicked] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [thrownItems, setThrownItems] = useState<ThrownEmojiEvent[]>([]);
+  const [hitPlayers, setHitPlayers] = useState<Record<string, number>>({});
   const revealRef = useRef<{ id: string; revealed: boolean } | null>(null);
 
   const userId = user.userId;
@@ -52,8 +64,33 @@ export function Room({ socket, user, roomId, onLeave }: RoomProps) {
       setError("");
     };
     const onKicked = () => setKicked(true);
+    const onThrown = (event: ThrownEmojiEvent) => {
+      playMonkeySound(event.emoji);
+      setThrownItems((prev) => [...prev, event]);
+      window.setTimeout(() => {
+        setHitPlayers((prev) => ({
+          ...prev,
+          [event.targetUserId]: (prev[event.targetUserId] ?? 0) + 1,
+        }));
+      }, 600);
+      window.setTimeout(() => {
+        setHitPlayers((prev) => {
+          const nextCount = (prev[event.targetUserId] ?? 1) - 1;
+          if (nextCount <= 0) {
+            const copy = { ...prev };
+            delete copy[event.targetUserId];
+            return copy;
+          }
+          return { ...prev, [event.targetUserId]: nextCount };
+        });
+      }, 1050);
+      window.setTimeout(() => {
+        setThrownItems((prev) => prev.filter((item) => item.id !== event.id));
+      }, 1150);
+    };
     socket.on("room:update", onUpdate);
     socket.on("player:kicked", onKicked);
+    socket.on("player:thrown", onThrown);
     socket.emit(
       "joinRoom",
       {
@@ -67,6 +104,7 @@ export function Room({ socket, user, roomId, onLeave }: RoomProps) {
     return () => {
       socket.off("room:update", onUpdate);
       socket.off("player:kicked", onKicked);
+      socket.off("player:thrown", onThrown);
       socket.emit("leaveRoom", { roomId, userId });
     };
   }, [socket, roomId, user.name, user.icon, userId]);
@@ -112,8 +150,7 @@ export function Room({ socket, user, roomId, onLeave }: RoomProps) {
   if (!room) {
     return (
       <div className="room-loading">
-        <div className="spinner" />
-        <p>Entrando na sala...</p>
+        <MonkeyLoader label="Entrando na sala..." />
         {error && <p className="field-error">{error}</p>}
       </div>
     );
@@ -175,6 +212,16 @@ export function Room({ socket, user, roomId, onLeave }: RoomProps) {
             activeTask={activeTask}
             userId={userId}
             revealCountdown={revealCountdown}
+            thrownItems={thrownItems}
+            hitPlayers={hitPlayers}
+            onThrowEmoji={(player, emoji) =>
+              socket.emit("player:throw", {
+                roomId,
+                fromUserId: userId,
+                targetUserId: player.id,
+                emoji,
+              })
+            }
             onRemovePlayer={(player) =>
               socket.emit("player:remove", {
                 roomId,
@@ -277,6 +324,8 @@ function PlayerSeat({
   activeTask,
   showVotes,
   canRemove,
+  isHit,
+  onThrowEmoji,
   onRemove,
 }: {
   player: Player;
@@ -286,6 +335,8 @@ function PlayerSeat({
   activeTask: Task | null;
   showVotes: boolean;
   canRemove: boolean;
+  isHit: boolean;
+  onThrowEmoji: (emoji: ThrowEmoji) => void;
   onRemove: () => void;
 }) {
   const pos = avatarPosition(player, room, userId);
@@ -311,7 +362,10 @@ function PlayerSeat({
   };
 
   return (
-    <div className="seat" style={{ left: `${pos.left}%`, top: `${pos.top}%` }}>
+    <div
+      className={`seat${isHit ? " seat-hit" : ""}`}
+      style={{ left: `${pos.left}%`, top: `${pos.top}%` }}
+    >
       <div
         className={`seat-card${voted ? " voted" : ""}${revealed ? " revealed" : ""}`}
         style={cardStyle}
@@ -334,6 +388,28 @@ function PlayerSeat({
           />
         )}
       </div>
+      {!isMe && (
+        <div className="seat-throw-actions">
+          <button
+            type="button"
+            className="seat-throw-btn"
+            title={`Jogar banana em ${player.name}`}
+            aria-label={`Jogar banana em ${player.name}`}
+            onClick={() => onThrowEmoji("🍌")}
+          >
+            🍌
+          </button>
+          <button
+            type="button"
+            className="seat-throw-btn"
+            title={`Jogar cocô em ${player.name}`}
+            aria-label={`Jogar cocô em ${player.name}`}
+            onClick={() => onThrowEmoji("💩")}
+          >
+            💩
+          </button>
+        </div>
+      )}
       {canRemove && (
         <button
           className="seat-remove"
@@ -353,6 +429,9 @@ function PokerTable({
   activeTask,
   userId,
   revealCountdown,
+  thrownItems,
+  hitPlayers,
+  onThrowEmoji,
   onRemovePlayer,
   onReveal,
 }: {
@@ -360,6 +439,9 @@ function PokerTable({
   activeTask: Task | null;
   userId: string;
   revealCountdown: number | null;
+  thrownItems: ThrownEmojiEvent[];
+  hitPlayers: Record<string, number>;
+  onThrowEmoji: (player: Player, emoji: ThrowEmoji) => void;
   onRemovePlayer: (player: Player) => void;
   onReveal: () => void;
 }) {
@@ -387,9 +469,38 @@ function PokerTable({
           activeTask={activeTask}
           showVotes={showVotes}
           canRemove={canRemove && p.id !== userId}
+          isHit={Boolean(hitPlayers[p.id])}
+          onThrowEmoji={(emoji) => onThrowEmoji(p, emoji)}
           onRemove={() => onRemovePlayer(p)}
         />
       ))}
+
+      {thrownItems.map((item) => {
+        const fromPlayer = players.find((p) => p.id === item.fromUserId);
+        const targetPlayer = players.find((p) => p.id === item.targetUserId);
+        if (!targetPlayer) return null;
+        const fromPos = fromPlayer
+          ? avatarPosition(fromPlayer, room, userId)
+          : { left: 50, top: 50 };
+        const toPos = avatarPosition(targetPlayer, room, userId);
+
+        return (
+          <div
+            key={item.id}
+            className="thrown-emoji"
+            style={
+              {
+                "--from-x": `${fromPos.left}%`,
+                "--from-y": `${fromPos.top}%`,
+                "--to-x": `${toPos.left}%`,
+                "--to-y": `${toPos.top}%`,
+              } as CSSProperties
+            }
+          >
+            <span className="thrown-emoji-glyph">{item.emoji}</span>
+          </div>
+        );
+      })}
 
       <div
         className={`poker-table table-${room.table}${revealed ? " revealed" : ""}`}

@@ -4,6 +4,15 @@ export type CardNumber = (typeof CARDS)[number]
 // Carta permitida numa votação: um número da sequência ou '?' (não sei).
 export type Card = CardNumber | '🍌'
 
+export type ThrowEmoji = '🍌' | '💩'
+
+export interface ThrownEmojiEvent {
+  id: string
+  fromUserId: string
+  targetUserId: string
+  emoji: ThrowEmoji
+}
+
 // Estado do voto visto pelo cliente. Antes de revelar, o back envia 'hidden'
 // para quem já votou; só após `revealed: true` o valor real aparece.
 export type VoteStatus = Card | 'hidden' | null
@@ -50,6 +59,15 @@ export interface ClickUpUser {
   username: string
   email?: string
   profilePicture?: string
+}
+
+export interface ClickUpSprintTask {
+  id: string
+  title: string
+  url: string
+  status?: string
+  statusColor?: string
+  points?: number | null
 }
 
 export interface ClickUpTaskDetails {

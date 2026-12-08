@@ -3,6 +3,7 @@ import { io, type Socket } from "socket.io-client";
 import { Login } from "./components/Login";
 import { Room } from "./components/Room";
 import { SettingsModal } from "./components/SettingsModal";
+import { MonkeyLoader } from "./components/MonkeyLoader";
 import { getLocalUser, saveLocalUser } from "./lib/storage";
 import type { LocalUser } from "./lib/types";
 import "./App.css";
@@ -27,6 +28,12 @@ function App() {
   const [joinCode, setJoinCode] = useState("");
   const [enterError, setEnterError] = useState("");
   const [showSettings, setShowSettings] = useState(false);
+  const [bootSplash, setBootSplash] = useState(true);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setBootSplash(false), 950);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     const onConnect = () => setConnected(true);
@@ -99,6 +106,16 @@ function App() {
   function updateUser(newUser: LocalUser) {
     setUser(newUser);
     saveLocalUser(newUser);
+  }
+
+  // Tela de carregamento ao recarregar a página ou enquanto conecta ao servidor
+  if (bootSplash || (!connected && !user)) {
+    return (
+      <MonkeyLoader
+        fullscreen
+        label={connected ? "Carregando Monkey Planning..." : "Conectando ao servidor..."}
+      />
+    );
   }
 
   // Sem usuário local: tela de login
